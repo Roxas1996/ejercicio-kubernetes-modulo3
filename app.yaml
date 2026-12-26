@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: ConfigMap                 # configuración fuera de la imagen
+metadata:
+  name: procesador-config
+data:
+  LOG_LEVEL: "INFO"
+  DB_ENDPOINT: "postgres.default.svc.cluster.local:5432"   # de ejemplo
+---
+apiVersion: apps/v1
+kind: Deployment                # mantiene las réplicas
+metadata:
+  name: procesador
+spec:
+  replicas: 3                   # alta disponibilidad
+  selector:
+    matchLabels:
+      app: procesador           # qué Pods son suyos
+  template:                     # molde de cada Pod
+    metadata:
+      labels:
+        app: procesador         # debe coincidir con los selectores
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.28-alpine      # placeholder del procesador
+          ports:
+            - containerPort: 80
+          envFrom:                      # cada clave pasa a variable
+            - configMapRef:
+                name: procesador-config
+          readinessProbe:               # ¿puede recibir tráfico?
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:                # ¿sigue vivo?
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }    # reservado
+            limits: { cpu: 250m, memory: 128Mi }     # tope
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: procesador
+spec:
+  type: ClusterIP               # solo acceso interno
+  selector:
+    app: procesador             # a qué Pods envía el tráfico
+  ports:
+    - port: 80                  # puerto del Service
+      targetPort: 80            # puerto del contenedor
